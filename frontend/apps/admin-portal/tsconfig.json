@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@ubp/shared": ["../../packages/shared/src/index.ts"],
+      "@ubp/api-client": ["../../packages/api-client/src/index.ts"],
+      "@ubp/auth": ["../../packages/auth/src/index.ts"],
+      "@ubp/ui": ["../../packages/ui/src/index.tsx"],
+      "@ubp/form-builder": ["../../packages/form-builder/src/index.tsx"]
+    }
+  },
+  "include": ["src", "../../packages"]
+}

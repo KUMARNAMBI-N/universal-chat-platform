@@ -1,0 +1,26 @@
+{
+  "name": "@ubp/admin-portal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.60.5",
+    "@tanstack/react-table": "^8.20.5",
+    "@ubp/api-client": "*",
+    "@ubp/auth": "*",
+    "@ubp/form-builder": "*",
+    "@ubp/shared": "*",
+    "@ubp/ui": "*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "zod": "^3.23.8"
+  }
+}

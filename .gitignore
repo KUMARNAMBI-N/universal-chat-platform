@@ -1,0 +1,53 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Local Databases & Dumps
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.bak
+pgdata/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+dist/
+build/
+*.egg-info/
+
+# Node & Frontend
+node_modules/
+frontend/apps/*/dist/
+frontend/packages/*/dist/
+.vite/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Logs & OS
+*.log
+logs/
+.DS_Store
+Thumbs.db
+
+# IDEs & Local AI Tools
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.qodo/
