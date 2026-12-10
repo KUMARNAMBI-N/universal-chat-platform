@@ -10,6 +10,26 @@ from app.core.config import get_settings
 
 # Import all ORM models so Alembic autogenerate discovers their metadata
 from app.modules.audit.models import AuditLog, OutboxEvent  # noqa: F401
+from app.modules.crm.models import (  # noqa: F401
+    Activity,
+    Contact,
+    Lead,
+    LeadAssignmentHistory,
+    LeadSource,
+    Opportunity,
+    OpportunityStageHistory,
+    Prospect,
+    SalesPipeline,
+    SalesPipelineStage,
+)
+from app.modules.hr.models import (  # noqa: F401
+    Employee,
+    EmployeeAssignment,
+    EmployeeDocument,
+    EmployeeEmergencyContact,
+    EmployeeHistory,
+    EmployeeReportingRelationship,
+)
 from app.modules.identity.models import (  # noqa: F401
     EmailVerificationToken,
     PasswordResetToken,
@@ -21,6 +41,12 @@ from app.modules.identity.models import (  # noqa: F401
     UserSession,
 )
 from app.modules.module_registry.models import ModuleDefinition, TenantModule  # noqa: F401
+from app.modules.organization.models import (  # noqa: F401
+    Company,
+    Department,
+    Designation,
+    Team,
+)
 from app.modules.tenants.models import (  # noqa: F401
     Tenant,
     TenantDomain,

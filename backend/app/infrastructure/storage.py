@@ -10,6 +10,14 @@ def build_tenant_storage_key(tenant_id: UUID, module: str, filename: str) -> str
     return f"tenants/{tenant_id}/{safe_module}/{safe_name}"
 
 
+def build_erp_storage_key(company_id: UUID, module: str, entity_id: UUID, filename: str) -> str:
+    """Build traversal-safe S3 object key for Plane 1 Internal ERP documents."""
+    safe_module = module.replace("..", "").strip("/")
+    safe_name = filename.replace("..", "").replace("\\", "/").strip("/")
+    base_name = safe_name.split("/")[-1] or "document"
+    return f"erp/{company_id}/{safe_module}/{entity_id}/{base_name}"
+
+
 @dataclass(frozen=True)
 class PresignedUpload:
     object_key: str

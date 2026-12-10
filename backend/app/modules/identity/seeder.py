@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_password
+from app.modules.crm.models import LeadSource
 from app.modules.identity.models import Permission, Role, RolePermission, User, UserRole
 from app.modules.module_registry.catalog import PLATFORM_MODULES
 from app.modules.module_registry.models import ModuleDefinition
@@ -27,6 +28,64 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("identity:role:manage", "identity", "Create, update, delete, and assign roles"),
     ("identity:permission:read", "identity", "View global permission catalog"),
     ("audit:log:read", "audit", "Inspect platform audit logs"),
+    # Internal ERP — Organization Management
+    ("organization:companies:read", "organization", "List and inspect internal companies"),
+    ("organization:companies:create", "organization", "Create internal company records"),
+    ("organization:companies:update", "organization", "Update internal company records"),
+    ("organization:companies:archive", "organization", "Archive internal company records"),
+    ("organization:departments:read", "organization", "List and inspect departments"),
+    ("organization:departments:create", "organization", "Create departments within a company"),
+    ("organization:departments:update", "organization", "Update departments and hierarchy"),
+    ("organization:departments:archive", "organization", "Archive departments"),
+    ("organization:teams:read", "organization", "List and inspect operational teams"),
+    ("organization:teams:create", "organization", "Create operational teams"),
+    ("organization:teams:update", "organization", "Update operational teams"),
+    ("organization:teams:archive", "organization", "Archive operational teams"),
+    ("organization:designations:read", "organization", "List and inspect designations"),
+    ("organization:designations:create", "organization", "Create company designations"),
+    ("organization:designations:update", "organization", "Update company designations"),
+    ("organization:designations:archive", "organization", "Archive company designations"),
+    # Internal ERP — HR & Employee Management
+    ("hr:employees:read", "hr", "List and view employee profiles"),
+    ("hr:employees:create", "hr", "Create employee records"),
+    ("hr:employees:update", "hr", "Update employee profile details"),
+    ("hr:employees:activate", "hr", "Activate employee lifecycle status"),
+    ("hr:employees:suspend", "hr", "Suspend employee lifecycle status"),
+    ("hr:employees:terminate", "hr", "Terminate employee and manage access revocation"),
+    ("hr:assignments:read", "hr", "View employee assignments and HR history"),
+    ("hr:assignments:manage", "hr", "Create effective-dated employee assignments"),
+    ("hr:reporting:read", "hr", "View employee reporting manager hierarchy"),
+    ("hr:reporting:manage", "hr", "Update employee reporting relationships"),
+    ("hr:documents:read", "hr", "View sensitive employee document metadata"),
+    ("hr:documents:upload", "hr", "Register/upload employee documents"),
+    ("hr:documents:delete", "hr", "Soft-delete employee documents"),
+    ("hr:emergency_contacts:read", "hr", "View personal employee emergency contacts"),
+    ("hr:emergency_contacts:manage", "hr", "Create, update, and delete emergency contacts"),
+    # Internal ERP — CRM & Sales Management
+    ("crm:leads:read", "crm", "List and inspect sales leads and assignment history"),
+    ("crm:leads:create", "crm", "Create sales leads and manage lead sources"),
+    ("crm:leads:update", "crm", "Update lead details and qualification status"),
+    ("crm:leads:assign", "crm", "Assign or reassign leads to active employees"),
+    (
+        "crm:leads:convert",
+        "crm",
+        "Convert qualified leads into prospects, contacts, and opportunities",
+    ),
+    ("crm:prospects:read", "crm", "List and inspect prospect organizations"),
+    ("crm:prospects:create", "crm", "Create prospect organizations"),
+    ("crm:prospects:update", "crm", "Update prospect organizations"),
+    ("crm:contacts:read", "crm", "List and inspect CRM contacts"),
+    ("crm:contacts:create", "crm", "Create CRM contacts"),
+    ("crm:contacts:update", "crm", "Update CRM contacts"),
+    ("crm:pipelines:read", "crm", "View sales pipelines and stages"),
+    ("crm:pipelines:manage", "crm", "Create and configure sales pipelines and stages"),
+    ("crm:opportunities:read", "crm", "List and inspect opportunities, history, and forecasts"),
+    ("crm:opportunities:create", "crm", "Create sales opportunities"),
+    ("crm:opportunities:update", "crm", "Update opportunities, owners, and stage transitions"),
+    ("crm:opportunities:close", "crm", "Close opportunities as won or lost"),
+    ("crm:activities:read", "crm", "List activities and overdue follow-ups"),
+    ("crm:activities:create", "crm", "Log sales activities and schedule follow-ups"),
+    ("crm:activities:update", "crm", "Update or complete sales activities"),
     # Tenant-plane permissions
     ("tenant:settings:read", "tenants", "View own tenant configuration"),
     ("tenant:settings:update", "tenants", "Update own tenant branding and settings"),
@@ -58,6 +117,10 @@ INTERNAL_SYSTEM_ROLES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "identity:user:read",
             "identity:role:read",
             "identity:permission:read",
+            "organization:companies:read",
+            "organization:departments:read",
+            "organization:teams:read",
+            "organization:designations:read",
         ),
     ),
     "platform_support": (
@@ -72,6 +135,10 @@ INTERNAL_SYSTEM_ROLES: dict[str, tuple[str, str, tuple[str, ...]]] = {
             "identity:role:read",
             "identity:permission:read",
             "audit:log:read",
+            "organization:companies:read",
+            "organization:departments:read",
+            "organization:teams:read",
+            "organization:designations:read",
         ),
     ),
 }
@@ -100,8 +167,36 @@ TENANT_DEFAULT_ROLES: dict[str, tuple[str, str, tuple[str, ...]]] = {
 }
 
 
+DEFAULT_LEAD_SOURCES: tuple[tuple[str, str], ...] = (
+    ("website", "Website"),
+    ("referral", "Referral"),
+    ("social_media", "Social Media"),
+    ("advertisement", "Advertisement"),
+    ("email", "Email"),
+    ("phone", "Phone"),
+    ("campaign", "Campaign"),
+    ("manual_entry", "Manual Entry"),
+    ("other", "Other"),
+)
+
+
+async def seed_default_lead_sources(session: AsyncSession) -> None:
+    """Idempotently seed global configurable CRM lead sources."""
+    existing = {
+        s.code
+        for s in (await session.execute(select(LeadSource).where(LeadSource.company_id.is_(None))))
+        .scalars()
+        .all()
+    }
+    for code, name in DEFAULT_LEAD_SOURCES:
+        if code not in existing:
+            session.add(LeadSource(company_id=None, code=code, name=name, is_active=True))
+    await session.flush()
+
+
 async def seed_permissions_and_internal_roles(session: AsyncSession) -> dict[str, Role]:
     """Idempotently seed global permissions, module definitions, and internal system roles."""
+    await seed_default_lead_sources(session)
     # 1. Permissions
     existing_perms = {
         p.code: p for p in (await session.execute(select(Permission))).scalars().all()

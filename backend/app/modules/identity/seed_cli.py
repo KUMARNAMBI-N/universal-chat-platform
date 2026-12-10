@@ -9,6 +9,7 @@ from app.modules.identity.seeder import (
     ensure_bootstrap_super_admin,
     seed_permissions_and_internal_roles,
 )
+from app.modules.tenants import models as _tenants_models  # noqa: F401
 
 
 async def run_seed() -> None:
