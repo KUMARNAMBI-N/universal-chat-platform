@@ -23,6 +23,8 @@ from app.modules.crm.models import (
     SalesPipeline,
     SalesPipelineStage,
 )
+from app.modules.crm.models_revenue import OpportunityCloseDateHistory
+from app.modules.crm.revenue_service import CurrencyService
 from app.modules.crm.schemas import (
     ActivityCreateRequest,
     ActivityUpdateRequest,
@@ -128,6 +130,8 @@ class CRMService:
             await self._validate_source(data.source_id, company.id)
         if data.owner_employee_id is not None:
             await self._validate_active_employee(data.owner_employee_id, company.id)
+        if data.parent_prospect_id is not None:
+            await self._validate_prospect(data.parent_prospect_id, company.id)
 
         prospect = Prospect(
             company_id=company.id,
@@ -141,6 +145,18 @@ class CRMService:
             email=data.email.strip().lower() if data.email else None,
             source_id=data.source_id,
             owner_employee_id=data.owner_employee_id,
+            parent_prospect_id=data.parent_prospect_id,
+            account_classification=data.account_classification,
+            registration_number=data.registration_number,
+            tax_id=data.tax_id,
+            billing_address=dict(data.billing_address),
+            shipping_address=dict(data.shipping_address),
+            additional_phones=list(data.additional_phones),
+            additional_emails=list(data.additional_emails),
+            social_profiles=dict(data.social_profiles),
+            tags=list(data.tags),
+            custom_fields=dict(data.custom_fields),
+            visibility_scope=data.visibility_scope,
             status="active",
             notes=data.notes,
             version=1,
@@ -213,6 +229,12 @@ class CRMService:
         self._check_version(prospect.version, data.expected_version, "Prospect")
         if data.owner_employee_id is not None:
             await self._validate_active_employee(data.owner_employee_id, prospect.company_id)
+        if data.parent_prospect_id is not None:
+            await self._validate_prospect_parent_no_cycle(
+                prospect_id=prospect.id,
+                parent_id=data.parent_prospect_id,
+                company_id=prospect.company_id,
+            )
 
         updates = data.model_dump(exclude_unset=True, exclude={"expected_version"})
         for field, value in updates.items():
@@ -262,7 +284,14 @@ class CRMService:
             phone=data.phone.strip() if data.phone else None,
             job_title=data.job_title.strip() if data.job_title else None,
             contact_type=data.contact_type,
+            decision_authority=data.decision_authority,
             is_primary=data.is_primary,
+            additional_phones=list(data.additional_phones),
+            additional_emails=list(data.additional_emails),
+            social_profiles=dict(data.social_profiles),
+            tags=list(data.tags),
+            custom_fields=dict(data.custom_fields),
+            sensitive_metadata=dict(data.sensitive_metadata),
             notes=data.notes,
             status="active",
             version=1,
@@ -584,7 +613,11 @@ class CRMService:
     async def convert_lead(
         self, lead_id: UUID, data: LeadConvertRequest, *, actor_id: UUID
     ) -> LeadConversionResponse:
-        lead = await self.get_lead(lead_id)
+        lead = (
+            await self.session.execute(select(Lead).where(Lead.id == lead_id).with_for_update())
+        ).scalar_one_or_none()
+        if lead is None:
+            raise NotFoundError("Lead not found.")
 
         # Idempotent replay vs duplicate conversion prevention
         if lead.status == "converted":
@@ -862,6 +895,10 @@ class CRMService:
             stage_order=data.stage_order,
             probability_percent=data.probability_percent,
             category=data.category,
+            required_fields=list(data.required_fields),
+            entry_rules=dict(data.entry_rules),
+            exit_rules=dict(data.exit_rules),
+            stalled_after_days=data.stalled_after_days,
             is_active=True,
         )
         try:
@@ -1062,6 +1099,7 @@ class CRMService:
         if data.owner_employee_id is not None:
             await self._validate_active_employee(data.owner_employee_id, opp.company_id)
 
+        prev_close_date = opp.expected_close_date
         updates = data.model_dump(exclude_unset=True, exclude={"expected_version"})
         for field, value in updates.items():
             if isinstance(value, str):
@@ -1069,6 +1107,16 @@ class CRMService:
                 if field == "currency":
                     value = value.upper()
             setattr(opp, field, value)
+        if data.expected_close_date is not None and data.expected_close_date != prev_close_date:
+            self.session.add(
+                OpportunityCloseDateHistory(
+                    opportunity_id=opp.id,
+                    previous_close_date=prev_close_date,
+                    new_close_date=data.expected_close_date,
+                    reason="Expected close date updated",
+                    changed_by=actor_id,
+                )
+            )
         opp.version += 1
         await self.session.flush()
         await self.session.refresh(opp)
@@ -1091,7 +1139,13 @@ class CRMService:
         actor_id: UUID,
         can_close: bool,
     ) -> Opportunity:
-        opp = await self.get_opportunity(opportunity_id)
+        opp = (
+            await self.session.execute(
+                select(Opportunity).where(Opportunity.id == opportunity_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if opp is None:
+            raise NotFoundError("Opportunity not found.")
         self._check_version(opp.version, data.expected_version, "Opportunity")
 
         target_pipeline_id = data.pipeline_id or opp.pipeline_id
@@ -1100,6 +1154,17 @@ class CRMService:
         )
         if stage.category in ("won", "lost") and not can_close:
             raise ForbiddenError("Permission 'crm:opportunities:close' is required to close deals.")
+
+        # Validate target stage required_fields before allowing stage transition
+        for req_field in stage.required_fields or []:
+            val = getattr(opp, req_field, None)
+            if val is None and req_field == "win_loss_reason":
+                val = data.win_loss_reason
+            if val is None or (isinstance(val, str) and not val.strip()):
+                raise AppError(
+                    "STAGE_REQUIRED_FIELDS_MISSING",
+                    f"Stage '{stage.name}' requires field '{req_field}' to be set.",
+                )
 
         from_pipeline_id = opp.pipeline_id
         from_stage_id = opp.stage_id
@@ -1110,12 +1175,30 @@ class CRMService:
             else stage.probability_percent
         )
 
+        # Calculate stage duration since previous stage change
+        last_hist = (
+            await self.session.execute(
+                select(OpportunityStageHistory)
+                .where(OpportunityStageHistory.opportunity_id == opp.id)
+                .order_by(OpportunityStageHistory.changed_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        now = datetime.now(UTC)
+        duration_sec = (
+            max(0, int((now - last_hist.changed_at).total_seconds()))
+            if last_hist is not None
+            else None
+        )
+
         opp.pipeline_id = pipeline.id
         opp.stage_id = stage.id
         opp.probability_percent = to_prob
         opp.status = stage.category
         if stage.category in ("won", "lost"):
-            opp.closed_at = datetime.now(UTC)
+            opp.closed_at = now
+            opp.actual_close_date = now.date()
+            opp.forecast_category = "closed" if stage.category == "won" else "omitted"
             opp.win_loss_reason = data.win_loss_reason or data.reason.strip()
         else:
             opp.closed_at = None
@@ -1132,6 +1215,7 @@ class CRMService:
                 from_probability=from_prob,
                 to_probability=to_prob,
                 reason=data.reason.strip(),
+                duration_seconds=duration_sec,
                 changed_by=actor_id,
             )
         )
@@ -1395,8 +1479,12 @@ class CRMService:
             reassigned_activities=len(open_acts),
         )
 
-    async def get_company_summary(self, company_id: UUID) -> CRMSummaryResponse:
-        await self._require_active_company(company_id)
+    async def get_company_summary(
+        self, company_id: UUID, *, base_currency: str | None = None
+    ) -> CRMSummaryResponse:
+        company = await self._require_active_company(company_id)
+        target_ccy = (base_currency or getattr(company, "currency", None) or "USD").strip().upper()
+        fx = CurrencyService(self.session)
 
         total_leads = int(
             (
@@ -1447,8 +1535,23 @@ class CRMService:
         open_opps = [o for o in opps if o.status == "open"]
         won_opps = [o for o in opps if o.status == "won"]
         lost_opps = [o for o in opps if o.status == "lost"]
-        total_val = sum((Decimal(o.estimated_value) for o in open_opps), Decimal("0.00"))
-        weighted_val = sum((o.weighted_value for o in open_opps), Decimal("0.00"))
+
+        total_val = Decimal("0.00")
+        weighted_val = Decimal("0.00")
+        ccy_breakdown: dict[str, Decimal] = {}
+        for o in open_opps:
+            orig_amt = Decimal(o.estimated_value)
+            ccy_breakdown[o.currency] = ccy_breakdown.get(o.currency, Decimal("0.00")) + orig_amt
+            norm_amt, _ = await fx.convert_amount(
+                company_id=company_id,
+                amount=orig_amt,
+                from_currency=o.currency,
+                to_currency=target_ccy,
+            )
+            total_val += norm_amt
+            weighted_val += fx.round_currency(
+                norm_amt * Decimal(o.probability_percent) / Decimal(100), target_ccy
+            )
 
         overdue_acts = int(
             (
@@ -1472,10 +1575,30 @@ class CRMService:
             open_opportunities=len(open_opps),
             won_opportunities=len(won_opps),
             lost_opportunities=len(lost_opps),
-            total_pipeline_value=total_val.quantize(Decimal("0.01")),
-            weighted_pipeline_value=weighted_val.quantize(Decimal("0.01")),
+            total_pipeline_value=fx.round_currency(total_val, target_ccy),
+            weighted_pipeline_value=fx.round_currency(weighted_val, target_ccy),
+            base_currency=target_ccy,
+            currency_breakdown={k: v.quantize(Decimal("0.01")) for k, v in ccy_breakdown.items()},
             overdue_activities=overdue_acts,
         )
+
+    async def _validate_prospect_parent_no_cycle(
+        self, *, prospect_id: UUID, parent_id: UUID, company_id: UUID
+    ) -> None:
+        if parent_id == prospect_id:
+            raise ConflictError("Account cannot be its own parent.")
+        cur_id: UUID | None = parent_id
+        visited: set[UUID] = set()
+        while cur_id is not None:
+            if cur_id == prospect_id:
+                raise ConflictError("Circular parent account hierarchy detected.")
+            if cur_id in visited:
+                break
+            visited.add(cur_id)
+            row = await self.session.get(Prospect, cur_id)
+            if row is None or row.company_id != company_id:
+                raise NotFoundError("Parent account not found in company.")
+            cur_id = row.parent_prospect_id
 
     # ------------------------------------------------------------------
     # Validation Helpers

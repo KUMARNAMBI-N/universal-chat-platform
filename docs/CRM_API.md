@@ -1,5 +1,7 @@
 # Internal CRM & Sales Management API (Phase 2C — Internal ERP)
 
+> **Module 4 Update:** See [MODULE4_INTERNAL_CRM_API.md](file:///d:/MY%20COMPANY/chats%20application/docs/MODULE4_INTERNAL_CRM_API.md), [MODULE4_INTERNAL_CRM_ARCHITECTURE.md](file:///d:/MY%20COMPANY/chats%20application/docs/MODULE4_INTERNAL_CRM_ARCHITECTURE.md), [MODULE4_INTERNAL_CRM_DATABASE.md](file:///d:/MY%20COMPANY/chats%20application/docs/MODULE4_INTERNAL_CRM_DATABASE.md), and [MODULE4_INTERNAL_CRM_SECURITY.md](file:///d:/MY%20COMPANY/chats%20application/docs/MODULE4_INTERNAL_CRM_SECURITY.md) for the complete Module 4 endpoints and architecture.
+
 Base path: `/api/v1/internal/crm`
 
 All endpoints require an authenticated **Internal ERP** principal (`scope = internal`) with persistent PostgreSQL RBAC permissions.

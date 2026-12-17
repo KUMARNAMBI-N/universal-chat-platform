@@ -5,8 +5,12 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthenticatedPrincipal, require_permissions
+from app.core.config import Settings, get_settings
 from app.infrastructure.database import get_db_session
+from app.infrastructure.storage import PresignedUpload
 from app.modules.hr.schemas import (
+    ContractVersionResponse,
+    DocumentPresignedUrlResponse,
     EmergencyContactCreateRequest,
     EmergencyContactResponse,
     EmergencyContactUpdateRequest,
@@ -15,15 +19,28 @@ from app.modules.hr.schemas import (
     EmployeeCreateRequest,
     EmployeeDocumentCreateRequest,
     EmployeeDocumentResponse,
+    EmployeeDocumentVerifyRequest,
     EmployeeHistoryResponse,
     EmployeeLifecycleRequest,
     EmployeeReportingSummaryResponse,
     EmployeeResponse,
+    EmployeeSensitiveProfileResponse,
     EmployeeTerminateRequest,
+    EmployeeTransferPromoteRequest,
     EmployeeUpdateRequest,
+    EmploymentContractAmendRequest,
+    EmploymentContractCreateRequest,
+    EmploymentContractResponse,
+    HRAnnouncementCreateRequest,
+    HRAnnouncementResponse,
+    HRApprovalCreateRequest,
+    HRApprovalDecisionRequest,
+    HRApprovalResponse,
     ReportingUpdateRequest,
 )
 from app.modules.hr.service import HRService
+from app.modules.hr.talent_router import router as talent_router
+from app.modules.hr.workforce_router import router as workforce_router
 from app.shared.schemas import (
     APIResponse,
     PaginatedResponse,
@@ -491,3 +508,350 @@ async def delete_emergency_contact(
         employee_id, contact_id, actor_id=principal.user_id
     )
     await session.commit()
+
+
+# ------------------------------------------------------------------
+# Extended Lifecycle, Sensitive PII, Contracts, Presigned S3, Approvals & Announcements
+# ------------------------------------------------------------------
+
+
+@router.get(
+    "/employees/{employee_id}/sensitive",
+    response_model=APIResponse[EmployeeSensitiveProfileResponse],
+    summary="Retrieve sensitive employee PII profile (privileged HR access)",
+)
+async def get_employee_sensitive_profile(
+    employee_id: UUID,
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:sensitive_read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeSensitiveProfileResponse]:
+    emp = await HRService(session).get_employee(employee_id)
+    return APIResponse(
+        data=EmployeeSensitiveProfileResponse.model_validate(emp), meta=_meta(request)
+    )
+
+
+@router.post("/employees/{employee_id}/confirm", response_model=APIResponse[EmployeeResponse])
+async def confirm_employee(
+    employee_id: UUID,
+    payload: EmployeeLifecycleRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:activate"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeResponse]:
+    emp = await HRService(session).transition_status(
+        employee_id, target_status="confirmed", payload=payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=EmployeeResponse.model_validate(emp), meta=_meta(request))
+
+
+@router.post("/employees/{employee_id}/retire", response_model=APIResponse[EmployeeResponse])
+async def retire_employee(
+    employee_id: UUID,
+    payload: EmployeeLifecycleRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:terminate"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeResponse]:
+    emp = await HRService(session).transition_status(
+        employee_id, target_status="retired", payload=payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=EmployeeResponse.model_validate(emp), meta=_meta(request))
+
+
+@router.post("/employees/{employee_id}/archive", response_model=APIResponse[EmployeeResponse])
+async def archive_employee(
+    employee_id: UUID,
+    payload: EmployeeLifecycleRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:terminate"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeResponse]:
+    emp = await HRService(session).transition_status(
+        employee_id, target_status="archived", payload=payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=EmployeeResponse.model_validate(emp), meta=_meta(request))
+
+
+@router.post("/employees/{employee_id}/rehire", response_model=APIResponse[EmployeeResponse])
+async def rehire_employee(
+    employee_id: UUID,
+    payload: EmployeeLifecycleRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:activate"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeResponse]:
+    emp = await HRService(session).rehire_employee(employee_id, payload, actor_id=principal.user_id)
+    await session.commit()
+    return APIResponse(data=EmployeeResponse.model_validate(emp), meta=_meta(request))
+
+
+@router.post(
+    "/employees/{employee_id}/transfer-or-promote",
+    response_model=APIResponse[EmployeeAssignmentResponse],
+)
+async def transfer_or_promote_employee(
+    employee_id: UUID,
+    payload: EmployeeTransferPromoteRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:assignments:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeAssignmentResponse]:
+    asg = await HRService(session).transfer_or_promote(
+        employee_id, payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=EmployeeAssignmentResponse.model_validate(asg), meta=_meta(request))
+
+
+@router.post(
+    "/assignments/activate-due",
+    response_model=APIResponse[dict[str, int]],
+)
+async def activate_due_assignments(
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:assignments:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, int]]:
+    count = await HRService(session).activate_due_future_assignments()
+    await session.commit()
+    return APIResponse(data={"activated_count": count}, meta=_meta(request))
+
+
+@router.post(
+    "/employees/{employee_id}/documents/{document_id}/verify",
+    response_model=APIResponse[EmployeeDocumentResponse],
+)
+async def verify_employee_document(
+    employee_id: UUID,
+    document_id: UUID,
+    payload: EmployeeDocumentVerifyRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:documents:verify"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmployeeDocumentResponse]:
+    doc = await HRService(session).verify_document(
+        employee_id, document_id, payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=EmployeeDocumentResponse.model_validate(doc), meta=_meta(request))
+
+
+@router.get(
+    "/employees/{employee_id}/documents/{document_id}/presign",
+    response_model=APIResponse[DocumentPresignedUrlResponse],
+)
+async def presign_employee_document(
+    employee_id: UUID,
+    document_id: UUID,
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:documents:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    mode: Annotated[str, Query(pattern="^(upload|download)$")] = "download",
+) -> APIResponse[DocumentPresignedUrlResponse]:
+    res = await HRService(session, settings).presign_document_url(
+        employee_id, document_id, mode=mode, settings=settings
+    )
+    signed_url = res.upload_url if isinstance(res, PresignedUpload) else res.download_url
+    return APIResponse(
+        data=DocumentPresignedUrlResponse(
+            object_key=res.object_key,
+            url=signed_url,
+            expires_in_seconds=res.expires_in_seconds,
+            method="PUT" if mode == "upload" else "GET",
+        ),
+        meta=_meta(request),
+    )
+
+
+# --- Employment Contracts ---
+
+
+@router.post(
+    "/contracts",
+    response_model=APIResponse[EmploymentContractResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_contract(
+    payload: EmploymentContractCreateRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:contracts:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmploymentContractResponse]:
+    contract = await HRService(session).create_contract(payload, actor_id=principal.user_id)
+    await session.commit()
+    return APIResponse(
+        data=EmploymentContractResponse.model_validate(contract), meta=_meta(request)
+    )
+
+
+@router.get("/contracts", response_model=APIResponse[list[EmploymentContractResponse]])
+async def list_contracts(
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:contracts:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    company_id: Annotated[UUID | None, Query()] = None,
+    employee_id: Annotated[UUID | None, Query()] = None,
+) -> APIResponse[list[EmploymentContractResponse]]:
+    rows = await HRService(session).list_contracts(company_id=company_id, employee_id=employee_id)
+    return APIResponse(
+        data=[EmploymentContractResponse.model_validate(c) for c in rows], meta=_meta(request)
+    )
+
+
+@router.post(
+    "/contracts/{contract_id}/approve", response_model=APIResponse[EmploymentContractResponse]
+)
+async def approve_contract(
+    contract_id: UUID,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:contracts:approve"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[EmploymentContractResponse]:
+    contract = await HRService(session).approve_contract(contract_id, actor_id=principal.user_id)
+    await session.commit()
+    return APIResponse(
+        data=EmploymentContractResponse.model_validate(contract), meta=_meta(request)
+    )
+
+
+@router.post(
+    "/contracts/{contract_id}/amend", response_model=APIResponse[EmploymentContractResponse]
+)
+async def amend_contract(
+    contract_id: UUID,
+    payload: EmploymentContractAmendRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:contracts:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    is_renewal: Annotated[bool, Query()] = False,
+) -> APIResponse[EmploymentContractResponse]:
+    contract = await HRService(session).amend_or_renew_contract(
+        contract_id, payload, is_renewal=is_renewal, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(
+        data=EmploymentContractResponse.model_validate(contract), meta=_meta(request)
+    )
+
+
+@router.get(
+    "/contracts/{contract_id}/versions",
+    response_model=APIResponse[list[ContractVersionResponse]],
+)
+async def list_contract_versions(
+    contract_id: UUID,
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:contracts:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[ContractVersionResponse]]:
+    rows = await HRService(session).list_contract_versions(contract_id)
+    return APIResponse(
+        data=[ContractVersionResponse.model_validate(v) for v in rows], meta=_meta(request)
+    )
+
+
+# --- Centralized Approvals & Announcements ---
+
+
+@router.post(
+    "/approvals",
+    response_model=APIResponse[HRApprovalResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_hr_approval(
+    payload: HRApprovalCreateRequest,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_permissions("hr:approvals:read"))],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[HRApprovalResponse]:
+    req = await HRService(session).create_approval_request(payload, actor_id=principal.user_id)
+    await session.commit()
+    return APIResponse(data=HRApprovalResponse.model_validate(req), meta=_meta(request))
+
+
+@router.post("/approvals/{approval_id}/decide", response_model=APIResponse[HRApprovalResponse])
+async def decide_hr_approval(
+    approval_id: UUID,
+    payload: HRApprovalDecisionRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:approvals:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[HRApprovalResponse]:
+    req = await HRService(session).decide_approval_request(
+        approval_id, payload, actor_id=principal.user_id
+    )
+    await session.commit()
+    return APIResponse(data=HRApprovalResponse.model_validate(req), meta=_meta(request))
+
+
+@router.post(
+    "/announcements",
+    response_model=APIResponse[HRAnnouncementResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_announcement(
+    payload: HRAnnouncementCreateRequest,
+    request: Request,
+    principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:announcements:manage"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[HRAnnouncementResponse]:
+    ann = await HRService(session).create_announcement(payload, actor_id=principal.user_id)
+    await session.commit()
+    return APIResponse(data=HRAnnouncementResponse.model_validate(ann), meta=_meta(request))
+
+
+@router.get("/announcements", response_model=APIResponse[list[HRAnnouncementResponse]])
+async def list_announcements(
+    request: Request,
+    _principal: Annotated[
+        AuthenticatedPrincipal, Depends(require_permissions("hr:employees:read"))
+    ],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    company_id: Annotated[UUID, Query()],
+) -> APIResponse[list[HRAnnouncementResponse]]:
+    rows = await HRService(session).list_announcements(company_id=company_id)
+    return APIResponse(
+        data=[HRAnnouncementResponse.model_validate(a) for a in rows], meta=_meta(request)
+    )
+
+
+router.include_router(talent_router)
+router.include_router(workforce_router)

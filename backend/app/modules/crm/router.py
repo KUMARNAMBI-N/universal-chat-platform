@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import AuthenticatedPrincipal, require_permissions
 from app.infrastructure.database import get_db_session
+from app.modules.crm.growth_router import router as growth_router
+from app.modules.crm.revenue_router import router as revenue_router
 from app.modules.crm.schemas import (
     ActivityCreateRequest,
     ActivityResponse,
@@ -50,6 +52,8 @@ from app.shared.schemas import (
 )
 
 router = APIRouter(prefix="/crm", tags=["Internal ERP — CRM & Sales"])
+router.include_router(growth_router)
+router.include_router(revenue_router)
 
 
 def _meta(request: Request) -> ResponseMeta:
@@ -720,6 +724,9 @@ async def get_crm_summary(
         Depends(require_permissions("crm:leads:read", "crm:opportunities:read")),
     ],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    base_currency: Annotated[str | None, Query()] = None,
 ) -> APIResponse[CRMSummaryResponse]:
-    summary = await CRMService(session).get_company_summary(company_id)
+    summary = await CRMService(session).get_company_summary(
+        company_id, base_currency=base_currency
+    )
     return APIResponse(data=summary, meta=_meta(request))

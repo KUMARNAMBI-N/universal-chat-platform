@@ -187,7 +187,14 @@ def build_auth_rate_limiter(settings: Settings) -> RedisRateLimiter:
 
 def build_auth_buckets(
     *,
-    action: Literal["login", "forgot_password", "reset_password"],
+    action: Literal[
+        "login",
+        "forgot_password",
+        "reset_password",
+        "mfa_verify",
+        "verify_resend",
+        "passwordless_request",
+    ],
     client_ip: str,
     identifier: str,
     settings: Settings,
@@ -219,6 +226,32 @@ def build_auth_buckets(
                 key=system_redis_key("rl:auth:forgot:acct", id_hash),
                 limit=settings.auth_forgot_email_limit,
                 window_seconds=settings.auth_forgot_window_seconds,
+            ),
+        ]
+    if action == "mfa_verify":
+        return [
+            RateLimitBucket(
+                key=system_redis_key("rl:auth:mfa:ip", ip_hash),
+                limit=settings.auth_mfa_ip_limit,
+                window_seconds=settings.auth_mfa_window_seconds,
+            ),
+            RateLimitBucket(
+                key=system_redis_key("rl:auth:mfa:user", id_hash),
+                limit=settings.auth_mfa_user_limit,
+                window_seconds=settings.auth_mfa_window_seconds,
+            ),
+        ]
+    if action in ("verify_resend", "passwordless_request"):
+        return [
+            RateLimitBucket(
+                key=system_redis_key(f"rl:auth:{action}:ip", ip_hash),
+                limit=settings.auth_verify_resend_ip_limit,
+                window_seconds=settings.auth_verify_resend_window_seconds,
+            ),
+            RateLimitBucket(
+                key=system_redis_key(f"rl:auth:{action}:acct", id_hash),
+                limit=settings.auth_verify_resend_email_limit,
+                window_seconds=settings.auth_verify_resend_window_seconds,
             ),
         ]
     return [

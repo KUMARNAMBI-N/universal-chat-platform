@@ -10,42 +10,57 @@ from app.core.config import get_settings
 
 # Import all ORM models so Alembic autogenerate discovers their metadata
 from app.modules.audit.models import AuditLog, OutboxEvent  # noqa: F401
-from app.modules.crm.models import (  # noqa: F401
-    Activity,
-    Contact,
-    Lead,
-    LeadAssignmentHistory,
-    LeadSource,
-    Opportunity,
-    OpportunityStageHistory,
-    Prospect,
-    SalesPipeline,
-    SalesPipelineStage,
+from app.modules.clients import (  # noqa: F401
+    models as client_core_models,
+    models_intelligence as client_intelligence_models,
+    models_operations as client_operations_models,
 )
-from app.modules.hr.models import (  # noqa: F401
-    Employee,
-    EmployeeAssignment,
-    EmployeeDocument,
-    EmployeeEmergencyContact,
-    EmployeeHistory,
-    EmployeeReportingRelationship,
+from app.modules.crm import (  # noqa: F401
+    models as crm_core_models,
+    models_growth as crm_growth_models,
+    models_revenue as crm_revenue_models,
+)
+from app.modules.hr import (  # noqa: F401
+    models as hr_core_models,
+    models_talent as hr_talent_models,
+    models_workforce as hr_workforce_models,
 )
 from app.modules.identity.models import (  # noqa: F401
+    APIKey,
     EmailVerificationToken,
+    ExternalIdentity,
+    ExternalIdentityProvider,
+    PasswordHistory,
+    PasswordlessLoginToken,
     PasswordResetToken,
     Permission,
     Role,
     RolePermission,
+    SecurityEvent,
+    SecurityPolicy,
+    ServiceAccount,
+    SSOAuthTransaction,
+    SSODomainMapping,
+    SSOReplayCache,
+    SSORoleMapping,
     User,
+    UserMFAMethod,
+    UserMFARecoveryCode,
     UserRole,
     UserSession,
 )
 from app.modules.module_registry.models import ModuleDefinition, TenantModule  # noqa: F401
+from app.modules.notifications.models import DeliveryAttempt, NotificationProvider  # noqa: F401
 from app.modules.organization.models import (  # noqa: F401
+    Branch,
     Company,
     Department,
     Designation,
+    OrganizationHistory,
+    OrganizationSettings,
+    OrganizationSettingsHistory,
     Team,
+    TeamMembership,
 )
 from app.modules.tenants.models import (  # noqa: F401
     Tenant,
@@ -53,6 +68,7 @@ from app.modules.tenants.models import (  # noqa: F401
     TenantInvitation,
     TenantMembership,
 )
+from app.modules.tenant_provisioning import models as tenant_provisioning_models  # noqa: F401
 from app.shared.base_model import Base
 
 config = context.config

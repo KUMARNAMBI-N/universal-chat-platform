@@ -1,4 +1,6 @@
-# HR & Employee Management API (Phase 2B — Internal ERP)
+# HR & Employee Management API (Phase 2B — Internal ERP Baseline)
+
+> **Module 3 Update:** For the complete Module 3 HR architecture, endpoints (`/api/v1/internal/hr/*`, `/api/v1/employee/*`, `/api/v1/tenant/hr/*`), permissions, PostgreSQL triggers, RLS policies, and Celery tasks, see [HR_MODULE.md](file:///d:/MY%20COMPANY/chats%20application/docs/HR_MODULE.md).
 
 Base path: `/api/v1/internal/hr`
 

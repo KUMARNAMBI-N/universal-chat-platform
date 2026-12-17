@@ -12,10 +12,14 @@ def test_dev_defaults_allowed_in_development_and_test() -> None:
 
 
 @pytest.mark.parametrize("env_name", ["staging", "production"])
-def test_rejects_default_jwt_secret_in_staging_and_production(env_name: str) -> None:
+def test_rejects_default_jwt_secret_in_staging_and_production(
+    env_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
     with pytest.raises(ValidationError) as exc_info:
         Settings(
             app_env=env_name,  # type: ignore[arg-type]
+            encryption_master_key="e" * 48,
             database_url="postgresql+asyncpg://app:StrongDbPass99!@db.internal:5432/ubp",
             database_migration_url="postgresql+asyncpg://mig:StrongMigPass99!@db.internal:5432/ubp",
             s3_secret_access_key="StrongS3SecretValue99!",
@@ -66,12 +70,66 @@ def test_rejects_default_s3_secret_in_production() -> None:
     assert "minioadmin_dev_secret" not in msg
 
 
+def test_rejects_default_encryption_master_key_in_production() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            app_env="production",
+            jwt_secret_key="a" * 48,
+            database_url="postgresql+asyncpg://app:StrongDbPass99!@db.internal:5432/ubp",
+            database_migration_url="postgresql+asyncpg://mig:StrongMigPass99!@db.internal:5432/ubp",
+            s3_secret_access_key="StrongS3SecretValue99!",
+        )
+    msg = str(exc_info.value)
+    assert "ENCRYPTION_MASTER_KEY" in msg
+    assert "dev-only-encryption-master-key" not in msg
+
+
 def test_accepts_strong_production_configuration() -> None:
     prod = Settings(
         app_env="production",
         jwt_secret_key="p" * 64,
+        encryption_master_key="e" * 64,
         database_url="postgresql+asyncpg://app:StrongDbPass99!@db.internal:5432/ubp",
         database_migration_url="postgresql+asyncpg://mig:StrongMigPass99!@db.internal:5432/ubp",
         s3_secret_access_key="StrongS3SecretValue99!",
+        smtp_starttls=True,
+        sso_public_base_url="https://api.ubp-corp.com/api/v1",
     )
     assert prod.app_env == "production"
+
+
+def test_rejects_insecure_sso_or_sandbox_sms_in_production() -> None:
+    base_kw: dict[str, object] = {
+        "app_env": "production",
+        "jwt_secret_key": "p" * 64,
+        "encryption_master_key": "e" * 64,
+        "database_url": "postgresql+asyncpg://app:StrongDbPass99!@db.internal:5432/ubp",
+        "database_migration_url": "postgresql+asyncpg://mig:StrongMigPass99!@db.internal:5432/ubp",
+        "s3_secret_access_key": "StrongS3SecretValue99!",
+        "smtp_starttls": True,
+        "sso_public_base_url": "https://api.ubp-corp.com/api/v1",
+    }
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kw, "sso_allow_insecure_test_urls": True})  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kw, "sms_provider_mode": "sandbox"})  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(
+            **{
+                **base_kw,
+                "sms_provider_mode": "http",
+                "sms_http_endpoint": "http://insecure.sms.local/send",
+            }  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            **{
+                **base_kw,
+                "email_provider_mode": "http",
+                "email_http_endpoint": "http://insecure.email.local/send",
+            }  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kw, "smtp_starttls": False, "smtp_use_tls": False})  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kw, "sso_public_base_url": "http://insecure.ubp.local/api/v1"})  # type: ignore[arg-type]

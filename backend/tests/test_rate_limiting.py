@@ -5,7 +5,7 @@ import math
 import os
 from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import Request
@@ -172,6 +172,8 @@ async def test_auth_endpoints_return_429_with_retry_after_header() -> None:
 
     # Lightweight stub DB session so rate limiting is exercised before/without real DB rows
     stub_session = AsyncMock()
+    stub_session.add = MagicMock()
+    stub_session.add_all = MagicMock()
     stub_result = AsyncMock()
     stub_result.scalar_one_or_none = lambda: None
     stub_session.execute = AsyncMock(return_value=stub_result)

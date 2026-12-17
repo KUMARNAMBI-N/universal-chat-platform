@@ -19,6 +19,11 @@ dependencies = [
     "celery>=5.4.0,<6.0.0",
     "PyJWT>=2.9.0,<3.0.0",
     "argon2-cffi>=23.1.0,<24.0.0",
+    "cryptography>=44.0.0,<47.0.0",
+    "signxml>=4.0.0,<5.0.0",
+    "lxml>=5.3.0,<7.0.0",
+    "defusedxml>=0.7.1,<1.0.0",
+    "aiosmtplib>=3.0.0,<6.0.0",
     "structlog>=24.4.0,<25.0.0",
     "httpx>=0.27.2,<1.0.0",
     "email-validator>=2.2.0,<3.0.0",
@@ -57,8 +62,12 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "argon2.*"]
+module = ["celery.*", "argon2.*", "defusedxml.*", "lxml.*", "signxml.*", "aiosmtplib.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["app.modules.notifications.tasks", "app.modules.hr.tasks", "app.modules.crm.tasks"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

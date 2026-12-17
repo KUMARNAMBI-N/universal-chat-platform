@@ -2,7 +2,15 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,12 +28,53 @@ class Tenant(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     """Global tenant registry (Control Table — not itself tenant-scoped)."""
 
     __tablename__ = "tenants"
-    __table_args__ = {"schema": "core"}
+    __table_args__ = (
+        CheckConstraint(
+            "parent_tenant_id IS NULL OR parent_tenant_id <> id",
+            name="ck_tenants_no_self_parent",
+        ),
+        {"schema": "core"},
+    )
 
     slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    tenant_number: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
+    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tenant_type: Mapped[str] = mapped_column(String(32), nullable=False, default="business")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="provisioning")
+    provisioning_state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="provisioned"
+    )
     plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="starter")
+    erp_client_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.clients.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    parent_tenant_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("core.tenants.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    region: Mapped[str] = mapped_column(String(64), nullable=False, default="us-east-1")
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    language: Mapped[str] = mapped_column(String(16), nullable=False, default="en")
+    base_currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    owner_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("core.users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("core.users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     branding: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
@@ -45,9 +94,15 @@ class TenantDomain(UUIDPrimaryKeyMixin, TimestampMixin, TenantOwnedMixin, Base):
     )
 
     domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    domain_type: Mapped[str] = mapped_column(String(24), nullable=False, default="custom")
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verification_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    verification_method: Mapped[str] = mapped_column(String(24), nullable=False, default="dns_txt")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ssl_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    ssl_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    ssl_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     tenant: Mapped[Tenant] = relationship(back_populates="domains")
     tenant_id: Mapped[UUID] = mapped_column(

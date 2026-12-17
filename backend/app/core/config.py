@@ -25,6 +25,14 @@ _INSECURE_S3_DEFAULTS = frozenset(
         "minioadmin",
     }
 )
+_INSECURE_ENCRYPTION_DEFAULTS = frozenset(
+    {
+        "dev-only-encryption-master-key-change-in-production-32b",
+        "CHANGE_ME_BASE64_32_BYTE_KEY_FOR_ENVELOPE_ENCRYPTION",
+        "secret",
+        "changeme",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -52,9 +60,17 @@ class Settings(BaseSettings):
         default="dev-only-change-before-production-minimum-32-bytes",
         repr=False,
     )
+    jwt_previous_secret_keys: list[str] = Field(default_factory=list, repr=False)
+    jwt_key_id: str = "v1"
+    jwt_issuer: str = "ubp-platform"
+    jwt_audience: str = "ubp-api"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 15
     jwt_refresh_token_expire_days: int = 14
+    encryption_master_key: str = Field(
+        default="dev-only-encryption-master-key-change-in-production-32b",
+        repr=False,
+    )
     cors_allowed_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"]
     )
@@ -89,6 +105,47 @@ class Settings(BaseSettings):
     auth_reset_ip_limit: int = Field(default=10, ge=1)
     auth_reset_token_limit: int = Field(default=5, ge=1)
     auth_reset_window_seconds: int = Field(default=300, ge=1)
+    auth_mfa_ip_limit: int = Field(default=20, ge=1)
+    auth_mfa_user_limit: int = Field(default=5, ge=1)
+    auth_mfa_window_seconds: int = Field(default=300, ge=1)
+    auth_verify_resend_ip_limit: int = Field(default=10, ge=1)
+    auth_verify_resend_email_limit: int = Field(default=3, ge=1)
+    auth_verify_resend_window_seconds: int = Field(default=300, ge=1)
+
+    # Email & SMTP Delivery
+    email_provider_mode: Literal["smtp", "http", "disabled"] = "smtp"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = Field(default="", repr=False)
+    smtp_use_tls: bool = False
+    smtp_starttls: bool = False
+    smtp_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+    smtp_from_email: str = "no-reply@ubp-platform.local"
+    smtp_from_name: str = "Universal Business Platform"
+    email_http_endpoint: str = ""
+    email_http_api_key: str = Field(default="", repr=False)
+
+    # SMS Delivery
+    sms_provider_mode: Literal["http", "sandbox", "disabled"] = "disabled"
+    sms_http_endpoint: str = ""
+    sms_http_api_key: str = Field(default="", repr=False)
+    sms_sender_id: str = "UBP-AUTH"
+    sms_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+
+    # Outbox & Delivery Retries
+    outbox_max_retries: int = Field(default=5, ge=1, le=20)
+    outbox_base_backoff_seconds: int = Field(default=30, ge=1, le=3600)
+    outbox_claim_ttl_seconds: int = Field(default=300, ge=10, le=3600)
+    outbox_batch_size: int = Field(default=25, ge=1, le=200)
+    delivery_rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
+
+    # SSO (OIDC & SAML 2.0)
+    sso_public_base_url: str = "http://localhost:8000/api/v1"
+    sso_allow_insecure_test_urls: bool = False
+    sso_clock_skew_seconds: int = Field(default=120, ge=0, le=600)
+    oidc_http_timeout_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+    jwks_cache_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     # S3-compatible object storage
     s3_endpoint_url: str = "http://localhost:9000"
@@ -104,7 +161,12 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", repr=False)
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
-    @field_validator("cors_allowed_origins", "trusted_proxy_cidrs", mode="before")
+    @field_validator(
+        "cors_allowed_origins",
+        "trusted_proxy_cidrs",
+        "jwt_previous_secret_keys",
+        mode="before",
+    )
     @classmethod
     def parse_csv_list(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
@@ -133,6 +195,43 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "S3_SECRET_ACCESS_KEY must not use a default development credential "
                     "in staging and production environments."
+                )
+            if (
+                not self.encryption_master_key
+                or self.encryption_master_key in _INSECURE_ENCRYPTION_DEFAULTS
+                or len(self.encryption_master_key) < 32
+            ):
+                raise ValueError(
+                    "ENCRYPTION_MASTER_KEY must be a strong non-default secret (>= 32 chars) "
+                    "in staging and production environments."
+                )
+            if self.sso_allow_insecure_test_urls:
+                raise ValueError(
+                    "SSO_ALLOW_INSECURE_TEST_URLS must remain false in staging and production."
+                )
+            if self.sms_provider_mode == "sandbox":
+                raise ValueError(
+                    "SMS_PROVIDER_MODE='sandbox' is prohibited in staging and production."
+                )
+            if self.sms_provider_mode == "http" and not self.sms_http_endpoint.startswith(
+                "https://"
+            ):
+                raise ValueError(
+                    "SMS_HTTP_ENDPOINT must use HTTPS in staging and production environments."
+                )
+            if self.email_provider_mode == "http" and not self.email_http_endpoint.startswith(
+                "https://"
+            ):
+                raise ValueError(
+                    "EMAIL_HTTP_ENDPOINT must use HTTPS in staging and production environments."
+                )
+            if self.email_provider_mode == "smtp" and not (self.smtp_use_tls or self.smtp_starttls):
+                raise ValueError(
+                    "SMTP_USE_TLS or SMTP_STARTTLS must be enabled in staging and production."
+                )
+            if not self.sso_public_base_url.startswith("https://"):
+                raise ValueError(
+                    "SSO_PUBLIC_BASE_URL must use HTTPS in staging and production environments."
                 )
         return self
 

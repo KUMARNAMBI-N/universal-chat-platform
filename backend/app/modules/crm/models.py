@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -17,6 +18,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -80,6 +82,30 @@ class Prospect(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    parent_prospect_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.prospects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    account_classification: Mapped[str] = mapped_column(
+        String(48), nullable=False, default="standard"
+    )
+    registration_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    tax_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    billing_address: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    shipping_address: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    additional_phones: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    additional_emails: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    social_profiles: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    visibility_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="company")
+    merged_into_prospect_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.prospects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -115,7 +141,19 @@ class Contact(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     job_title: Mapped[str | None] = mapped_column(String(160), nullable=True)
     contact_type: Mapped[str] = mapped_column(String(32), nullable=False, default="general")
+    decision_authority: Mapped[str | None] = mapped_column(String(48), nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    additional_phones: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    additional_emails: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    social_profiles: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False, default=dict)
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    sensitive_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    merged_into_contact_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.contacts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -151,6 +189,10 @@ class SalesPipeline(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    owner_employee_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("erp.employees.id", ondelete="SET NULL"), nullable=True
+    )
+    visibility_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="company")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -189,6 +231,10 @@ class SalesPipelineStage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     stage_order: Mapped[int] = mapped_column(Integer, nullable=False)
     probability_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     category: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
+    required_fields: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    entry_rules: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    exit_rules: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    stalled_after_days: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
@@ -247,8 +293,36 @@ class Opportunity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Numeric(14, 2), nullable=False, default=Decimal("0.00")
     )
     currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    base_currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    normalized_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    exchange_rate_used: Mapped[Decimal] = mapped_column(
+        Numeric(16, 6), nullable=False, default=Decimal("1.000000")
+    )
     expected_close_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    actual_close_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     probability_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    forecast_category: Mapped[str] = mapped_column(String(32), nullable=False, default="pipeline")
+    lead_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("erp.leads.id", ondelete="SET NULL"), nullable=True
+    )
+    campaign_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    territory_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    source_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.lead_sources.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    competitors: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    risks: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    requirements_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decision_makers: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    next_action: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    visibility_scope: Mapped[str] = mapped_column(String(24), nullable=False, default="company")
+    merged_into_opportunity_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("erp.opportunities.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open", index=True)
     win_loss_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -308,6 +382,7 @@ class OpportunityStageHistory(UUIDPrimaryKeyMixin, Base):
     from_probability: Mapped[int | None] = mapped_column(Integer, nullable=True)
     to_probability: Mapped[int] = mapped_column(Integer, nullable=False)
     reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     changed_by: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("core.users.id", ondelete="SET NULL"),
@@ -370,6 +445,25 @@ class Lead(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     next_follow_up_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    capture_channel: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    campaign_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    territory_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    lead_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0, index=True)
+    lead_grade: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    first_responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    disqualification_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    lost_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    reengaged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_activity_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    merged_into_lead_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("erp.leads.id", ondelete="SET NULL"), nullable=True
+    )
     converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     converted_by: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -430,6 +524,8 @@ class LeadAssignmentHistory(UUIDPrimaryKeyMixin, Base):
         index=True,
     )
     reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    assignment_method: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    assignment_rule_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     assigned_by: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("core.users.id", ondelete="SET NULL"),
@@ -497,6 +593,17 @@ class Activity(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open", index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     outcome: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    participants: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    recurrence_rule: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    reminder_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delegated_from_employee_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("erp.employees.id", ondelete="SET NULL"), nullable=True
+    )
+    external_calendar_event_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    calendar_connection_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     created_by: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("core.users.id", ondelete="SET NULL"),

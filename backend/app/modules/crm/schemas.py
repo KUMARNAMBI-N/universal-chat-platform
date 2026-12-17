@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -53,6 +53,18 @@ class ProspectCreateRequest(BaseModel):
     email: EmailStr | None = None
     source_id: UUID | None = None
     owner_employee_id: UUID | None = None
+    parent_prospect_id: UUID | None = None
+    account_classification: str = Field(default="standard", max_length=48)
+    registration_number: str | None = Field(default=None, max_length=80)
+    tax_id: str | None = Field(default=None, max_length=80)
+    billing_address: dict[str, Any] = Field(default_factory=dict)
+    shipping_address: dict[str, Any] = Field(default_factory=dict)
+    additional_phones: list[str] = Field(default_factory=list)
+    additional_emails: list[str] = Field(default_factory=list)
+    social_profiles: dict[str, str] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
+    visibility_scope: Literal["company", "team", "owner"] = "company"
     notes: str | None = None
 
 
@@ -66,6 +78,18 @@ class ProspectUpdateRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     email: EmailStr | None = None
     owner_employee_id: UUID | None = None
+    parent_prospect_id: UUID | None = None
+    account_classification: str | None = Field(default=None, max_length=48)
+    registration_number: str | None = Field(default=None, max_length=80)
+    tax_id: str | None = Field(default=None, max_length=80)
+    billing_address: dict[str, Any] | None = None
+    shipping_address: dict[str, Any] | None = None
+    additional_phones: list[str] | None = None
+    additional_emails: list[str] | None = None
+    social_profiles: dict[str, str] | None = None
+    tags: list[str] | None = None
+    custom_fields: dict[str, Any] | None = None
+    visibility_scope: Literal["company", "team", "owner"] | None = None
     status: ProspectStatus | None = None
     notes: str | None = None
     expected_version: int | None = Field(default=None, ge=1)
@@ -86,6 +110,11 @@ class ProspectResponse(BaseModel):
     email: str | None
     source_id: UUID | None
     owner_employee_id: UUID | None
+    parent_prospect_id: UUID | None = None
+    account_classification: str = "standard"
+    registration_number: str | None = None
+    tax_id: str | None = None
+    tags: list[str] = Field(default_factory=list)
     status: str
     notes: str | None
     version: int
@@ -107,7 +136,14 @@ class ContactCreateRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=40)
     job_title: str | None = Field(default=None, max_length=160)
     contact_type: ContactType = "general"
+    decision_authority: str | None = Field(default=None, max_length=48)
     is_primary: bool = False
+    additional_phones: list[str] = Field(default_factory=list)
+    additional_emails: list[str] = Field(default_factory=list)
+    social_profiles: dict[str, str] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    custom_fields: dict[str, Any] = Field(default_factory=dict)
+    sensitive_metadata: dict[str, Any] = Field(default_factory=dict)
     notes: str | None = None
 
 
@@ -235,6 +271,11 @@ class LeadResponse(BaseModel):
     qualification_status: str
     next_follow_up_date: date | None
     description: str | None
+    lead_score: int = 0
+    lead_grade: str | None = None
+    campaign_id: UUID | None = None
+    territory_id: UUID | None = None
+    capture_channel: str = "manual"
     converted_at: datetime | None
     converted_by: UUID | None
     converted_prospect_id: UUID | None
@@ -290,6 +331,10 @@ class PipelineStageCreateRequest(BaseModel):
     stage_order: int = Field(ge=1, le=1000)
     probability_percent: int = Field(ge=0, le=100)
     category: StageCategory = "open"
+    required_fields: list[str] = Field(default_factory=list)
+    entry_rules: dict[str, Any] = Field(default_factory=dict)
+    exit_rules: dict[str, Any] = Field(default_factory=dict)
+    stalled_after_days: int = Field(default=14, ge=1, le=365)
 
 
 class PipelineStageUpdateRequest(BaseModel):
@@ -384,6 +429,10 @@ class OpportunityResponse(BaseModel):
     owner_employee_id: UUID | None
     estimated_value: Decimal
     currency: str
+    base_currency: str = "USD"
+    normalized_value: Decimal | None = None
+    exchange_rate_used: Decimal = Decimal("1.000000")
+    forecast_category: str = "pipeline"
     expected_close_date: date | None
     probability_percent: int
     weighted_value: Decimal
@@ -494,4 +543,6 @@ class CRMSummaryResponse(BaseModel):
     lost_opportunities: int
     total_pipeline_value: Decimal
     weighted_pipeline_value: Decimal
+    base_currency: str = "USD"
+    currency_breakdown: dict[str, Decimal] = Field(default_factory=dict)
     overdue_activities: int
