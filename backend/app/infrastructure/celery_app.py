@@ -17,6 +17,7 @@ def create_celery_app() -> Celery:
             "app.modules.crm.tasks",
             "app.modules.clients.tasks",
             "app.modules.tenant_provisioning.tasks",
+            "app.modules.catalogue.tasks",
         ],
     )
     app.conf.update(
@@ -44,6 +45,7 @@ def create_celery_app() -> Celery:
             "app.modules.crm.*": {"queue": "crm"},
             "app.modules.clients.*": {"queue": "clients"},
             "app.modules.tenant_provisioning.*": {"queue": "provisioning"},
+            "app.modules.catalogue.*": {"queue": "catalogue"},
         },
         beat_schedule={
             "process-notification-outbox": {
@@ -85,6 +87,16 @@ def create_celery_app() -> Celery:
                 "task": "app.modules.tenant_provisioning.tasks.run_deletion_and_quota_checks",
                 "schedule": 3600.0,
                 "options": {"queue": "provisioning"},
+            },
+            "catalogue-scheduled-maintenance": {
+                "task": "app.modules.catalogue.tasks.run_scheduled_catalogue_maintenance",
+                "schedule": 3600.0,
+                "options": {"queue": "catalogue"},
+            },
+            "catalogue-completeness-audit": {
+                "task": "app.modules.catalogue.tasks.run_catalogue_completeness_audit",
+                "schedule": 86400.0,
+                "options": {"queue": "catalogue"},
             },
             "crm-score-decay-and-stalled-alerts": {
                 "task": "app.modules.crm.tasks.run_crm_score_decay_and_stalled_alerts",

@@ -10,6 +10,10 @@ from app.core.config import get_settings
 
 # Import all ORM models so Alembic autogenerate discovers their metadata
 from app.modules.audit.models import AuditLog, OutboxEvent  # noqa: F401
+from app.modules.catalogue import (  # noqa: F401
+    models as catalogue_models,
+    models_pricing as catalogue_pricing_models,
+)
 from app.modules.clients import (  # noqa: F401
     models as client_core_models,
     models_intelligence as client_intelligence_models,

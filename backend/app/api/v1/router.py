@@ -1,6 +1,10 @@
 from fastapi import APIRouter
 
 from app.api.v1.health import router as health_router
+from app.modules.catalogue.router import (
+    internal_catalogue_router,
+    tenant_catalogue_router,
+)
 from app.modules.clients.router import router as clients_router
 from app.modules.crm.public_router import router as crm_public_router
 from app.modules.crm.router import router as crm_router
@@ -44,6 +48,7 @@ api_v1_router.include_router(hr_ess_router)
 api_v1_router.include_router(crm_router, prefix="/internal")
 api_v1_router.include_router(crm_public_router)
 api_v1_router.include_router(clients_router, prefix="/internal")
+api_v1_router.include_router(internal_catalogue_router, prefix="/internal")
 api_v1_router.include_router(internal_provisioning_router, prefix="/internal")
 api_v1_router.include_router(tenant_provisioning_router, prefix="/tenant")
 api_v1_router.include_router(billing_webhook_router)
@@ -52,3 +57,4 @@ api_v1_router.include_router(tenant_identity_router, prefix="/tenant")
 api_v1_router.include_router(tenant_security_router, prefix="/tenant")
 api_v1_router.include_router(tenant_delivery_router, prefix="/tenant")
 api_v1_router.include_router(hr_tenant_router, prefix="/tenant")
+api_v1_router.include_router(tenant_catalogue_router, prefix="/tenant")
